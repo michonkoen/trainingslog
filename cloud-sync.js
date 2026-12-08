@@ -19,7 +19,10 @@ if(emulatorMode) {
   panel.before(marker);
 }
 
-if (localHost && !requestedEmulator) {
+if (!log || typeof log.switchAccount !== 'function' || typeof log.canonical !== 'function') {
+  panel.open=true;
+  get('status').textContent='De websitebestanden hebben verschillende versies. Vernieuw de pagina volledig (Ctrl+F5). Er zijn geen gegevens gewijzigd.';
+} else if (localHost && !requestedEmulator) {
   panel.open=true;
   get('status').textContent='Open lokaal uitsluitend ?emulator=1. Productieverbinding is op localhost geblokkeerd.';
 } else if (requestedEmulator && !localHost) {
@@ -188,6 +191,7 @@ async function startCloud() {
       show('Online log opgehaald.');
     } catch (error) {
       if (!active()) return;
+      panel.open = true;
       if (error.code === 'permission-denied') {
         show('Firebase geeft dit account geen toegang. Controleer de Firestore-regels en je gebruikers-ID.');
       } else if (error.code === 'unavailable' || !navigator.onLine) {

@@ -138,9 +138,20 @@ async function run(){
         await byButton(register?'Registreren':'Inloggen').click();
       }
       async function logout(){await openCloud();await byButton('Uitloggen').click();await visible(byButton('Inloggen'));}
+      const appScripts = [];
+      page.on('request',req=>{
+        const url=new URL(req.url());
+        if(url.origin===origin&&['/model.js','/library.js','/ui-v2.js','/cloud-sync.js'].includes(url.pathname))appScripts.push(url);
+      });
       await page.goto(origin+'/?emulator=1');
+      await visible(page.getByText('V2.0.1',{exact:true}));
       await visible(page.getByText('LOKALE TESTOMGEVING – geen productiegegevens'));
       await visible(byButton('Registreren'));
+      for(const path of ['/model.js','/library.js','/ui-v2.js','/cloud-sync.js']){
+        assert.ok(appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')==='2.0.1'),'versioned script '+path);
+        assert.ok(!appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')!=='2.0.1'),'unversioned script '+path);
+        checks+=2;
+      }
       await auth(emailA2,true);
       await visible(byButton('Nieuw persoonlijk log'));
       await byButton('Nieuw persoonlijk log').click();
