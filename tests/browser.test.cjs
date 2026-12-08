@@ -43,6 +43,15 @@ async function runMigrationAndConflict(browser){
     await page.locator('#cloud-login input[name=password]').fill(password);
     await btn('Inloggen').click();
     await statusIncludes('Online log opgehaald.');
+    await visible(screen.getByRole('heading',{name:'Overzicht',exact:true}));
+    await visible(screen.getByRole('heading',{name:'Oude Bench',exact:true}));
+    const initialCloud=await cloud(),initialLocal=await local();
+    await screen.getByLabel('Huidig lichaamsgewicht (kg)').fill('90');
+    await screen.getByLabel('Periode').selectOption('30');
+    await visible(screen.getByText('Na je eerste training verschijnt hier je voortgang.'));
+    await screen.getByLabel('Periode').selectOption('all');
+    check(JSON.stringify(await cloud())===JSON.stringify(initialCloud),'dashboard did not change cloud');
+    check(JSON.stringify(await local())===JSON.stringify(initialLocal),'dashboard did not change local payload');
     await tab('historie');
     await visible(screen.getByText('Oude Bench',{exact:true}));
     await visible(screen.getByText(/57,5 kg/));
@@ -141,15 +150,15 @@ async function run(){
       const appScripts = [];
       page.on('request',req=>{
         const url=new URL(req.url());
-        if(url.origin===origin&&['/model.js','/library.js','/ui-v2.js','/cloud-sync.js'].includes(url.pathname))appScripts.push(url);
+        if(url.origin===origin&&['/model.js','/library.js','/ui-v2.js','/stats.js','/dashboard.js','/cloud-sync.js'].includes(url.pathname))appScripts.push(url);
       });
       await page.goto(origin+'/?emulator=1');
-      await visible(page.getByText('V2.0.1',{exact:true}));
+      await visible(page.getByText('V2.1.0',{exact:true}));
       await visible(page.getByText('LOKALE TESTOMGEVING – geen productiegegevens'));
       await visible(byButton('Registreren'));
-      for(const path of ['/model.js','/library.js','/ui-v2.js','/cloud-sync.js']){
-        assert.ok(appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')==='2.0.1'),'versioned script '+path);
-        assert.ok(!appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')!=='2.0.1'),'unversioned script '+path);
+      for(const path of ['/model.js','/library.js','/ui-v2.js','/stats.js','/dashboard.js','/cloud-sync.js']){
+        assert.ok(appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')==='2.1.0'),'versioned script '+path);
+        assert.ok(!appScripts.some(u=>u.pathname===path&&u.searchParams.get('v')!=='2.1.0'),'unversioned script '+path);
         checks+=2;
       }
       await auth(emailA2,true);
@@ -173,6 +182,8 @@ async function run(){
       await visible(screen.getByText('Barbell Bench Press',{exact:true}));
       await statusIncludes('Online opgeslagen.');
       await page.reload();
+      await visible(screen.getByRole('heading',{name:'Overzicht',exact:true}));
+      await visible(screen.getByRole('heading',{name:'Barbell Bench Press',exact:true}));
       await visible(page.locator('nav [data-tab=historie]'));
       await page.locator('nav [data-tab=historie]').click();
       await visible(screen.getByText('Barbell Bench Press',{exact:true}));

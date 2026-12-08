@@ -4,6 +4,7 @@ on:
     branches:
       - work/traininglog-v2-foundation
       - work/traininglog-v2-cache-hotfix
+      - work/traininglog-v2-dashboard
   workflow_dispatch:
 permissions:
   contents: read

@@ -15,14 +15,14 @@ async function runSmoke(files){
     remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);}
   }
   const ids=Object.fromEntries(['screen','status','nav','data','import','export'].map(id=>[id,new Node('div')]));
-  for(const name of ['training','schema','profiel','historie']){const n=new Node('button');n.dataset.tab=name;ids.nav.append(n);}
+  for(const name of ['overzicht','training','schema','profiel','historie']){const n=new Node('button');n.dataset.tab=name;ids.nav.append(n);}
   const document={getElementById:id=>ids[id],createElement:tag=>new Node(tag),body:new Node('body')};
   const store=new Map(),localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))};
   let confirmYes=true;const confirm=()=>confirmYes;let events=0;
   const window={confirm,dispatchEvent(){events++;}};
   let counter=0;const crypto={randomUUID:()=>`mock-${++counter}`};
   const inline=files['index.html'].match(/<script>\n([\s\S]*?)<\/script>/)[1];
-  const api=new Function('document','localStorage','window','confirm','crypto','Event',[files['model.js'],files['library.js'],files['ui-v2.js'],inline,'return {log:window.trainingLog, model:M,library:TrainingLibrary};'].join('\n'))(document,localStorage,window,confirm,crypto,class{});
+  const api=new Function('document','localStorage','window','confirm','crypto','Event',[files['model.js'],files['library.js'],files['ui-v2.js'],files['stats.js'],files['dashboard.js'],inline,'return {log:window.trainingLog, model:M,library:TrainingLibrary};'].join('\n'))(document,localStorage,window,confirm,crypto,class{});
   const payload=()=>JSON.parse(api.log.payload());
   const tab=name=>ids.nav.children.find(n=>n.dataset.tab===name).click();
   const button=(name,root=ids.screen)=>{const b=root.querySelectorAll('button').find(n=>n.textContent===name);if(!b)throw Error('Missing button '+name);return b;};
@@ -41,6 +41,10 @@ async function runSmoke(files){
   assert(payload().version===2,'legacy cloud migrated');
   assert(api.log.canonical(JSON.stringify(legacy))===api.log.payload(),'canonical migration equality');
   assert(store.get('trainingslog.v1')===JSON.stringify(legacy),'original local data untouched');
+  assert(hasText('Overzicht')&&hasText('Bench'),'dashboard is default after loading legacy');
+  const beforeOverview=api.log.payload(),beforeEvents=events,beforeStorage=JSON.stringify([...store]);
+  input('Periode','30');input('Periode','all');input('Huidig lichaamsgewicht (kg)','90');
+  assert(api.log.payload()===beforeOverview&&events===beforeEvents&&JSON.stringify([...store])===beforeStorage,'dashboard filters and body weight do not write data');
   tab('schema');button('Bewerken').click();
   input('Naam training','Nieuw Push');input('Naam','Nieuwe Bench');submit();
   assert(payload().days[0].title==='Nieuw Push','schema edited');
@@ -89,5 +93,5 @@ async function runSmoke(files){
   assert(rejected&&store.get('trainingslog.v2.account.trainingslog-3ddb6.C')==='{invalid JSON','corrupt local copy preserved even when cloud valid');
   return count+' UI smoke assertions passed (mock DOM, no Firebase)';
 }
-const files=Object.fromEntries(['model.js','library.js','ui-v2.js','index.html'].map(p=>[p,fs.readFileSync(p,'utf8')]));
+const files=Object.fromEntries(['model.js','library.js','ui-v2.js','stats.js','dashboard.js','index.html'].map(p=>[p,fs.readFileSync(p,'utf8')]));
 runSmoke(files).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
