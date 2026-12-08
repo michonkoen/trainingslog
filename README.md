@@ -33,7 +33,7 @@ python -m http.server 8000 --bind 127.0.0.1
 ```
 Open uitsluitend http://127.0.0.1:8000/?emulator=1 . De app toont een expliciete testmarkering, gebruikt demo-traininglog, en weigert emulatormodus op externe hosts. Op localhost wordt de verbinding met productie geweigerd als de parameter ontbreekt. Op externe hosts is de emulatormodus geblokkeerd. Gebruik een apart browserprofiel, uitsluitend fictieve gegevens. E-mailacties kunnen lokaal in de Auth-emulator worden geïnspecteerd. De lokale caches zijn per project en UID, niet versleuteld; gebruik aparte browserprofielen op gedeelde apparaten.
 
-### Acceptatie en vrijgave (nog niet uitgevoerd)
+### Acceptatie en vrijgave (productie nog niet uitgevoerd)
 
 - Test de regels met de emulator: A/B mogen alleen eigen documenten ophalen of aanpassen; directe SDK-aanroepen voor een andere UID, anonieme toegang, lijsten en ongeldige enveloppen moeten falen. De regels kunnen de inhoud van de JSON-string niet individueel valideren.
 - Test beide accounts in een echte mobiele en desktopbrowser: registreren, login, reset, logout, schemabeheer, eigen oefeningen, sessies, skip, correcties, annuleren, dubbele datum, cardio, strategieën A–F, offline lokale wijzigingen, conflictsituaties met twee tabbladen, import tijdens accountwisseling, grens van documentgrootte.
@@ -49,6 +49,22 @@ Open uitsluitend http://127.0.0.1:8000/?emulator=1 . De app toont een expliciete
 
 Conservatieve progressielogica: gewichtsverhoging alleen bij aantoonbaar voldoende prestatie; vaste-gewichtstrategieën blijven op ingesteld gewicht; dubbele progressie bouwt eerst reps op. Er is maximaal één trainingssessie per geplande dag per kalenderdatum, net als in v1. Een gedeelde browser is geen veiligheidsgrens tegen personen met toegang tot ontwikkelaarstools. Het oorspronkelijke opdrachtbestand eindigt midden in de voorbeeldtabel van hoofdstuk 8; eventuele ontbrekende vervolgvereisten zijn niet geïmplementeerd.
 
-De ontwikkelbranch is een concept. Automatische model- en mock-DOM-tests zijn uitgevoerd met de opgehaalde JavaScript-bronbestanden; emulator-, netwerk-, browser- en productieacceptatietests staan nog open.
+De ontwikkelbranch blijft een concept. De model-, mock-DOM-, synchronisatie-, emulator- en Chromium-tests zijn uitgevoerd met fictieve gegevens. De productieacceptatie, echte e-mailbezorging, controle van de actieve regels en migratie van de echte trainingshistorie staan nog open.
 
 De GitHub Actions-workflow `isolated-acceptance.yml` gebruikt een afzonderlijk demo-project en Chromium op twee schermformaten; voert geen deployment uit. De rules-test-SDK is Firebase 12.19.0 wegens de peer-dependency van rules-unit-testing 5.0.2; de browsertest gebruikt de bestaande CDN-SDK 13.3.0.
+
+## Bevestigd testresultaat
+
+[GitHub Actions-run 48066623003](https://github.com/michonkoen/trainingslog/actions/runs/48066623003) — geslaagd, codecommit `35f1eb206f64ca815adb8443f928ff595acfd7e2`.
+
+| Testgroep | Geslaagde asserties |
+|---|---:|
+| Model/progressie | 32 |
+| UI (mock DOM) | 33 |
+| Cloudsynchronisatie (mock SDK) | 20 |
+| Firestore-regels (emulator) | 19 |
+| Chromium desktop/mobiel (emulator) | 56 |
+| V1-migratie, conflict en cardio (Chromium/emulator) | 26 |
+| Totaal | 186 |
+
+De browser-tests blokkeerden onverwachte externe netwerkverzoeken; uitsluitend de Firebase CDN-SDK en lokale demo-emulators waren toegestaan. De tests verifiëren o.a. eigenaarsisolatie, herstelmailverzoek, historiecorrectie, behoud van oude snapshots, export, revisieconflicten, cardio, en blokkering van onleesbare lokale gegevens. Werkelijke bezorging van e-mail, fysieke mobiele apparaten en productieconfiguratie zijn niet getest. De lokale onleesbare kopie wordt geblokkeerd en kan als oorspronkelijk bestand worden gedownload; herstel vereist een gecontroleerde kopie. Geen merge/deploy. GitHub Pages is ingeschakeld; de exacte publicatiebron is nog te controleren.
