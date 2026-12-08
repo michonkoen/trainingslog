@@ -1,0 +1,31 @@
+name: TrainingLog isolated acceptance
+on:
+  push:
+    branches:
+      - work/traininglog-v2-foundation
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install test dependencies only
+        run: npm install --no-save --package-lock=false firebase@13.3.0 firebase-tools @firebase/rules-unit-testing playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Local Firebase rules and real browser
+        run: |
+          npx firebase-tools emulators:exec --config firebase.emulator.json --project demo-traininglog --only auth,firestore "node tests/firestore.rules.test.cjs && node tests/browser.test.cjs"
