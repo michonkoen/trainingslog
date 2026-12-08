@@ -1,0 +1,64 @@
+'use strict';
+const fs=require('node:fs');
+async function cloudTests(source){
+  let passed=0;
+  const assert=(cond,message)=>{if(!cond)throw Error(message);passed++;};
+  const settle=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
+  function fake({host='127.0.0.1',search='?emulator=1'}={}){
+    const ids=new Map(),storage=new Map(),remote=new Map(),locals=new Map(),events={},docEvents={};let confirm=true,authCallback,active=null,ready=false,writes=0,reads=0,init=0,failRead=null,holdRead=null,transactionRace=null,project=null,draft=false,reset=0,uuid=0;
+    const element=()=>({hidden:false,disabled:false,textContent:'',open:false,before(){},setAttribute(){},addEventListener(k,f){this[k]=f;},querySelector(){return this.button??=element();}});
+    const get=id=>{if(!ids.has(id))ids.set(id,element());return ids.get(id);};
+    const login=get('cloud-login');login.elements={email:{value:'x@example.invalid',reportValidity:()=>true},password:{value:'test'}};login.reportValidity=()=>true;
+    const auth={currentUser:null};
+    const log={switchAccount(uid){active=uid;draft=false;ready=false;},payload(){return locals.get(active)??null;},canonical(p){if(p===null||p===undefined)return null;return JSON.stringify(JSON.parse(p));},hasDraft(){return draft;},setReady(x){ready=x;},applyCloud(p){locals.set(active,p);}};
+    const snap=value=>({exists:()=>value!==undefined,data:()=>value});
+    const appSDK={initializeApp(c){init++;project=c.projectId;return {};}};
+    const authSDK={getAuth:()=>auth,connectAuthEmulator(){},onAuthStateChanged(a,cb){authCallback=cb;cb(auth.currentUser);},signInWithEmailAndPassword:async()=>{},createUserWithEmailAndPassword:async()=>{},sendPasswordResetEmail:async()=>{reset++;},signOut:async()=>sign(null)};
+    const dbSDK={getFirestore:()=>({}),connectFirestoreEmulator(){},doc:(db,col,uid)=>uid,getDocFromServer:async ref=>{reads++;const value=remote.get(ref);if(failRead){const e=failRead;failRead=null;throw e;}if(holdRead){const f=holdRead;holdRead=null;await f;}return snap(value);},runTransaction:async(db,fn)=>{if(transactionRace){const f=transactionRace;transactionRace=null;f();}return fn({get:async ref=>snap(remote.get(ref)),set:(ref,value)=>{remote.set(ref,value);writes++;}});}};
+    const sign=uid=>{auth.currentUser=uid?{uid,email:uid+'@example.invalid'}:null;authCallback(auth.currentUser);};
+    const document={getElementById:get,createElement:element,hidden:false,addEventListener:(k,fn)=>docEvents[k]=fn};
+    const window={trainingLog:log,confirm:()=>confirm,addEventListener:(k,fn)=>events[k]=fn};
+    const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+    const navigator={onLine:true};
+    const config={apiKey:'prod-placeholder',projectId:'prod-placeholder',appId:'prod-placeholder'};
+    const transformed=source.replace(/^import .*?;\n/,'').replace(/const \[appSDK, authSDK, dbSDK\] = await Promise\.all\(\[[\s\S]*?\]\);/,'const [appSDK, authSDK, dbSDK] = modules;');
+    // These simple substitutes are used only by the isolated test runner.
+    const Encoder=class{encode(s){return {length:encodeURIComponent(s).replace(/%[0-9A-F]{2}/g,'x').length};}};
+    const Params=class{constructor(s){this.params=new Map(s.replace(/^\?/,'').split('&').map(x=>x.split('=')));}get(k){return this.params.get(k)??null;}};
+    new Function('document','window','localStorage','location','navigator','firebaseConfig','modules','crypto','TextEncoder','URLSearchParams',transformed)(document,window,localStorage,{hostname:host,search},navigator,config,[appSDK,authSDK,dbSDK],{randomUUID:()=>`revision-${++uuid}`},Encoder,Params);
+    return {get,remote,locals,storage,sign,log,events,docEvents,stats:()=>({writes,reads,init,project,ready,active,reset}),status:()=>get('cloud-status').textContent,confirm:v=>confirm=v,draft:v=>draft=v,fail:v=>failRead=v,hold:v=>holdRead=v,race:v=>transactionRace=v};
+  }
+  const p=n=>JSON.stringify({name:n}),envelope=(n,revision)=>({payload:p(n),revision});
+  const f=fake();await settle();
+  assert(f.stats().init===1&&f.stats().project==='demo-traininglog','demo project only');
+  assert(f.stats().reads===0,'anonymous makes no database reads');
+  f.remote.set('A',envelope('original','r1'));f.sign('A');await settle();
+  assert(f.locals.get('A')===p('original')&&f.stats().writes===0,'read existing account without write');
+  f.locals.set('A',p('local update'));f.events['trainingslog:save']();await settle();
+  assert(f.remote.get('A').payload===p('local update')&&f.stats().writes===1,'same revision local save');
+  f.remote.set('A',envelope('other device','r2'));f.locals.set('A',p('unsynced'));f.events['trainingslog:save']();await settle();
+  assert(f.remote.get('A').revision==='r2'&&f.locals.get('A')===p('unsynced')&&!f.get('cloud-download').hidden,'conflict preserves both versions');
+  f.confirm(false);await f.get('cloud-download').onclick();assert(f.locals.get('A')===p('unsynced'),'cancel download preserves local');
+  f.confirm(true);await f.get('cloud-download').onclick();assert(f.locals.get('A')===p('other device'),'explicit download applies remote');
+  f.locals.set('A',p('pending'));f.race(()=>f.remote.set('A',envelope('racing device','r3')));f.events['trainingslog:save']();await settle();
+  assert(f.remote.get('A').revision==='r3'&&f.stats().writes===1,'transaction rejects changed revision');
+  f.events.online();await settle();await f.get('cloud-download').onclick();await settle();
+  f.sign(null);await settle();assert(f.stats().active===null,'logout clears active account');
+  f.sign('B');await settle();assert(f.stats().ready&&!f.locals.has('B')&&!f.remote.has('B'),'empty account readiness');
+  f.locals.set('B',p('new user'));f.events['trainingslog:save']();await settle();
+  assert(!f.remote.has('B')&&!f.get('cloud-upload').hidden,'first upload requires action');
+  await f.get('cloud-upload').onclick();assert(f.remote.get('B').payload===p('new user'),'explicit first upload');
+  assert(f.remote.get('A').revision==='r3','account B cannot overwrite A through sync');
+  f.locals.set('B',p('offline change'));f.fail(Object.assign(Error('offline'),{code:'unavailable'}));f.events['trainingslog:save']();await settle();
+  assert(f.locals.get('B')===p('offline change')&&f.remote.get('B').payload===p('new user'),'offline changes preserved');
+  f.events.online();await settle();assert(f.remote.get('B').payload===p('offline change'),'online event retries pending data');
+  f.locals.set('B',JSON.stringify({name:'x'.repeat(951000)}));f.events['trainingslog:save']();await settle();
+  assert(f.status().includes('te groot')&&f.remote.get('B').payload===p('offline change'),'payload size cap avoids write');
+  f.locals.set('B',p('offline change'));let release;f.hold(new Promise(r=>release=r));f.events.online();await settle();f.sign('A');release();await settle();
+  assert(f.stats().active==='A'&&f.locals.get('A')===p('racing device'),'stale read does not apply to different account');
+  f.sign(null);await settle();await f.get('cloud-reset').onclick();assert(f.stats().reset===1,'password reset action');
+  const remote=fake({host:'example.invalid'});await settle();assert(remote.stats().init===0,'remote emulator request blocked');
+  const local=fake({search:''});await settle();assert(local.stats().init===0,'localhost without demo flag blocked');
+  return passed+' simulated cloud-sync assertions passed';
+}
+cloudTests(fs.readFileSync('cloud-sync.js','utf8')).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

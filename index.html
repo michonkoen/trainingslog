@@ -90,6 +90,7 @@ const M = TrainingModel;
 function validate(value) { return M.migrate(value); }
 let data = null;
 let lastStored = null;
+let cacheBlocked = false;
 // Wait for Firebase to resolve the authenticated account.
 let accountGeneration = 0;
 let accountReady = false;
@@ -122,6 +123,7 @@ function setStatus(message) {
 }
 function persist(value) {
   if (!storageKey) { setStatus('Log eerst in.'); return false; }
+  if (cacheBlocked) { setStatus('De beschadigde lokale kopie wordt niet automatisch overschreven.'); return false; }
   try {
     const storedNow = localStorage.getItem(storageKey);
     const payload = JSON.stringify(validate(value));
@@ -199,7 +201,14 @@ function render() {
   for (const item of $('nav').querySelectorAll('button')) item.setAttribute('aria-pressed',String(item.dataset.tab===tab));
   if (!data) {
     const intro=el('div',null,{class:'card stack'});
-    if (!accountReady) { intro.append(el('h2','Persoonlijk log ophalen'),el('p','Wacht op de online controle. Vernieuw de synchronisatie als de verbinding niet lukt.')); }
+    if (cacheBlocked) {
+      intro.append(el('h2','Lokale kopie vereist herstel'),el('p','De opgeslagen gegevens konden niet worden gelezen. Er is niets overschreven. Download de oorspronkelijke kopie voordat je herstel uitvoert.'),button('Oorspronkelijke lokale kopie downloaden',()=>{
+        if(!storageKey||!cacheBlocked||lastStored==null)return;
+        const url=URL.createObjectURL(new Blob([lastStored],{type:'application/json'}));
+        const link=el('a',null,{href:url,download:'trainingslog-herstel.json'});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }));
+    }
+    else if (!accountReady) { intro.append(el('h2','Persoonlijk log ophalen'),el('p','Wacht op de online controle. Vernieuw de synchronisatie als de verbinding niet lukt.')); }
     else {
       const input=el('input',null,{type:'file',accept:'.json,application/json'});
       input.onchange=()=>importFile(input);
@@ -244,6 +253,7 @@ window.trainingLog = {
     storageKey = uid ? 'trainingslog.v2.account.' + encodeURIComponent(projectId) + '.' + encodeURIComponent(uid) : null;
     data = null;
     lastStored = null;
+    cacheBlocked=false;
     drafts = new Map();
     draftChanged = false;
     dayId = '';
@@ -255,7 +265,8 @@ window.trainingLog = {
         lastStored = localStorage.getItem(storageKey);
         if (lastStored) data = validate(JSON.parse(lastStored));
       } catch {
-        setStatus('Je persoonlijke lokale log kon niet worden geladen.');
+        cacheBlocked=true;
+        setStatus('Je persoonlijke lokale log kon niet worden geladen. De oorspronkelijke kopie blijft bewaard.');
       }
     }
     render();
@@ -265,6 +276,7 @@ window.trainingLog = {
   payload: () => storageKey && data ? JSON.stringify(data) : null,
   hasDraft: () => draftChanged,
   applyCloud(payload) {
+    if(cacheBlocked) throw Error('De beschadigde lokale kopie moet eerst worden veiliggesteld; er is niets overschreven.');
     const imported = validate(JSON.parse(payload));
     if (!persist(imported)) throw Error('De cloudversie kon lokaal niet worden opgeslagen.');
     editor=null;

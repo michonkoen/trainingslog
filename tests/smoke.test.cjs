@@ -82,6 +82,11 @@ async function runSmoke(files){
   assert(api.log.payload()===aBefore,'async import does not cross accounts');
   assert(events>0,'save events dispatched');
   assert(store.get('trainingslog.v1')===JSON.stringify(legacy),'legacy local data still untouched');
+  store.set('trainingslog.v2.account.trainingslog-3ddb6.C','{invalid JSON');
+  api.log.switchAccount('C');api.log.setReady(true);
+  assert(hasText('Lokale kopie vereist herstel'),'corrupt cache blocks new empty log');
+  let rejected=false;try{api.log.applyCloud(JSON.stringify(legacy));}catch{rejected=true;}
+  assert(rejected&&store.get('trainingslog.v2.account.trainingslog-3ddb6.C')==='{invalid JSON','corrupt local copy preserved even when cloud valid');
   return count+' UI smoke assertions passed (mock DOM, no Firebase)';
 }
 const files=Object.fromEntries(['model.js','library.js','ui-v2.js','index.html'].map(p=>[p,fs.readFileSync(p,'utf8')]));
