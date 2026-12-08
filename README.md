@@ -68,3 +68,7 @@ De GitHub Actions-workflow `isolated-acceptance.yml` gebruikt een afzonderlijk d
 | Totaal | 186 |
 
 De browser-tests blokkeerden onverwachte externe netwerkverzoeken; uitsluitend de Firebase CDN-SDK en lokale demo-emulators waren toegestaan. De tests verifiëren o.a. eigenaarsisolatie, herstelmailverzoek, historiecorrectie, behoud van oude snapshots, export, revisieconflicten, cardio, en blokkering van onleesbare lokale gegevens. Werkelijke bezorging van e-mail, fysieke mobiele apparaten en productieconfiguratie zijn niet getest. De lokale onleesbare kopie wordt geblokkeerd en kan als oorspronkelijk bestand worden gedownload; herstel vereist een gecontroleerde kopie. Geen merge/deploy. GitHub Pages is ingeschakeld; de exacte publicatiebron is nog te controleren.
+
+## V2.1 — Overzicht
+
+Read-only dashboard per account, default on sign-in. Periods 30/90/365 days or all; first vs last observed performance, per scheduled exercise and unit; missing legacy per-set cardio is excluded. Epley estimates for completed sets of 1–10 reps (legacy summary uses low end of reps range); temporary body weight input only, cleared on account switch/reload. Distance includes all registered distance activities, not just running. Today's suggestion follows the existing weekday/index convention, not a calendar. No schema, Firebase, storage-key or sync-protocol change.
