@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /trainingLogs/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validLog() {
+        return request.resource.data.keys().hasAll(['revision', 'payload'])
+          && request.resource.data.keys().hasOnly(['revision', 'payload'])
+          && request.resource.data.revision is string
+          && request.resource.data.revision.size() <= 128
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() <= 950000;
+      }
+      allow get: if owner();
+      allow create, update: if owner() && validLog();
+      allow list, delete: if false;
+    }
+  }
+}

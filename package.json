@@ -1,0 +1,7 @@
+{
+  "name": "traininglog",
+  "private": true,
+  "scripts": {
+    "test": "node tests/model.test.cjs && node tests/smoke.test.cjs && node tests/cloud-sync.test.cjs"
+  }
+}

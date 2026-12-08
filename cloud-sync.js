@@ -5,7 +5,27 @@ const log = window.trainingLog;
 const panel = document.getElementById('cloud');
 panel.hidden = false;
 
-if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
+// Emulator mode is opt-in and fails closed on non-local hosts.
+const requestedEmulator = new URLSearchParams(location.search).get('emulator') === '1';
+const localHost = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const emulatorMode = requestedEmulator && localHost;
+const config = emulatorMode
+  ? {apiKey:'demo-api-key',authDomain:'demo-traininglog.firebaseapp.com',projectId:'demo-traininglog',appId:'1:123456789:web:demo'}
+  : firebaseConfig;
+if(emulatorMode) {
+  const marker=document.createElement('p');
+  marker.textContent='LOKALE TESTOMGEVING – geen productiegegevens';
+  marker.setAttribute('role','status');
+  panel.before(marker);
+}
+
+if (localHost && !requestedEmulator) {
+  panel.open=true;
+  get('status').textContent='Open lokaal uitsluitend ?emulator=1. Productieverbinding is op localhost geblokkeerd.';
+} else if (requestedEmulator && !localHost) {
+  panel.open=true;
+  get('status').textContent='Testmodus is uitsluitend beschikbaar op localhost.';
+} else if (config.apiKey && config.projectId && config.appId) {
   startCloud().catch(() => {
     panel.open = true;
     get('status').textContent = 'Online opslag is onbereikbaar. Je log op dit apparaat is nog beschikbaar.';
@@ -21,11 +41,18 @@ async function startCloud() {
     import(sdk + 'firebase-auth.js'),
     import(sdk + 'firebase-firestore.js')
   ]);
-  const app = appSDK.initializeApp(firebaseConfig);
+  const app = appSDK.initializeApp(config);
   const auth = authSDK.getAuth(app);
   const db = dbSDK.getFirestore(app);
+  if(emulatorMode){
+    authSDK.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:false});
+    dbSDK.connectFirestoreEmulator(db,'127.0.0.1',8080);
+  }
   const form = get('login');
   const signIn = form.querySelector('button');
+  const register = get('register');
+  const reset = get('reset');
+  const profile = get('profile');
   const upload = get('upload');
   const download = get('download');
   const refresh = get('refresh');
@@ -51,7 +78,7 @@ async function startCloud() {
 
   function context() {
     const uid = user.uid;
-    const key = 'trainingslog.firebase.' + firebaseConfig.projectId + '.' + uid;
+    const key = 'trainingslog.firebase.' + config.projectId + '.' + uid;
     const ref = dbSDK.doc(db, 'trainingLogs', uid);
     return { key, ref };
   }
@@ -98,22 +125,24 @@ async function startCloud() {
     const expectedGeneration = generation;
     const active = () => signedIn() && generation === expectedGeneration;
     busy = true;
-    refresh.disabled = upload.disabled = download.disabled = logout.disabled = true;
+    refresh.disabled = upload.disabled = download.disabled = true;
     try {
       const { key, ref } = context();
       const remote = checkedSnapshot(await dbSDK.getDocFromServer(ref));
       if (!active()) return;
       const local = log.payload();
       const base = readBase(key);
+      const remoteCanonical = log.canonical(remote?.payload);
+      const baseCanonical = log.canonical(base?.payload);
 
-      if (remote?.payload === local) {
+      if (remote && remoteCanonical === local) {
         remember(key,remote);
         show('Online opgeslagen.');
         return;
       }
 
       if (action === 'download' && remote) {
-        const replacesLocal = (local && local !== base?.payload) || log.hasDraft();
+        const replacesLocal = (local && local !== baseCanonical) || log.hasDraft();
         if (replacesLocal && !window.confirm('De cloudversie vervangt dit lokale log. Exporteer eerst een back-up als je de lokale wijzigingen wilt bewaren. Cloudversie ophalen?')) {
           show('De twee versies zijn nog apart. Maak zo nodig een back-up.', { canDownload:true });
           return;
@@ -124,7 +153,7 @@ async function startCloud() {
         return;
       }
 
-      const localChanged = local && local !== base?.payload;
+      const localChanged = local && local !== baseCanonical;
       if (localChanged && ((remote && base?.revision === remote.revision) || (action === 'upload' && !remote && !base))) {
         const saved = await push(ref,remote,local);
         if (!active()) return;
@@ -143,7 +172,8 @@ async function startCloud() {
         } else if (local) {
           show('Sla je bestaande log één keer online op om te beginnen.', { canUpload:true });
         } else {
-          show('Nog geen online log. Importeer je trainingsbestand als dit je eerste apparaat is.');
+          log.setReady(true);
+          show('Nog geen online log. Maak een persoonlijk log of importeer je eigen back-up.');
         }
         return;
       }
@@ -168,7 +198,7 @@ async function startCloud() {
       }
     } finally {
       busy = false;
-      refresh.disabled = upload.disabled = download.disabled = logout.disabled = false;
+      refresh.disabled = upload.disabled = download.disabled = false;
       if (queued) {
         queued = false;
         void reconcile();
@@ -179,6 +209,10 @@ async function startCloud() {
   authSDK.onAuthStateChanged(auth, (current) => {
     generation += 1;
     user = current;
+    log.switchAccount(current?.uid ?? null,config.projectId);
+    profile.hidden = !current;
+    profile.textContent = current ? 'Ingelogd als ' + (current.email || 'Firebase-gebruiker') : '';
+    form.elements.password.value = '';
     form.hidden = Boolean(current);
     refresh.hidden = logout.hidden = !current;
     if (current) {
@@ -192,7 +226,7 @@ async function startCloud() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    signIn.disabled = true;
+    signIn.disabled = register.disabled = reset.disabled = true;
     show('Inloggen…');
     try {
       await authSDK.signInWithEmailAndPassword(auth,form.elements.email.value.trim(),form.elements.password.value);
@@ -202,13 +236,35 @@ async function startCloud() {
         ? 'Inloggen is mislukt door een verbindingsprobleem.'
         : 'Inloggen is mislukt. Controleer je e-mailadres en wachtwoord.');
     } finally {
-      signIn.disabled = false;
+      signIn.disabled = register.disabled = reset.disabled = false;
     }
   });
+  register.onclick = async () => {
+    if (!form.reportValidity() || auth.currentUser) return;
+    if (!window.confirm('Een nieuw persoonlijk account registreren? Gebruik je bestaande account als je al een online trainingslog hebt.')) return;
+    signIn.disabled = register.disabled = reset.disabled = true;
+    try {
+      await authSDK.createUserWithEmailAndPassword(auth,form.elements.email.value.trim(),form.elements.password.value);
+      form.elements.password.value = '';
+    } catch {
+      show('Registratie mislukt. Controleer het e-mailadres en kies een sterk wachtwoord, of gebruik Inloggen.');
+    } finally { signIn.disabled = register.disabled = reset.disabled = false; }
+  };
+  reset.onclick = async () => {
+    if (!form.elements.email.reportValidity() || auth.currentUser) return;
+    signIn.disabled = register.disabled = reset.disabled = true;
+    try {
+      await authSDK.sendPasswordResetEmail(auth,form.elements.email.value.trim());
+      show('Als dit e-mailadres een account heeft, ontvang je instructies voor wachtwoordherstel.');
+    } catch {
+      show('Wachtwoordherstel kon niet worden gestart. Controleer je verbinding en probeer opnieuw.');
+    } finally { signIn.disabled = register.disabled = reset.disabled = false; }
+  };
   upload.onclick = () => reconcile('upload');
   download.onclick = () => reconcile('download');
   refresh.onclick = () => reconcile();
   logout.onclick = async () => {
+    if (log.hasDraft() && !window.confirm('Uitloggen en niet-opgeslagen wijzigingen verwerpen?')) return;
     try {
       await authSDK.signOut(auth);
     } catch {

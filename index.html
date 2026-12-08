@@ -21,6 +21,7 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
 .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.choices button{text-align:left;padding:7px 9px;font-size:.91rem}.choices .skip{grid-column:1/-1;color:var(--muted)}.choices .skip[aria-pressed=true]{color:#1a2511}
 .historic{width:100%;border-collapse:collapse}.historic td{border-top:1px solid var(--line);vertical-align:top;padding:9px 0}.historic td:last-child{text-align:right;padding-left:10px}.historic caption{text-align:left;font-weight:700;padding-bottom:6px}.reps{display:flex;gap:8px;margin-top:10px}.reps label{max-width:155px}
 .cloud{margin:0 0 16px}.cloud form{margin-bottom:10px}.cloud form label{max-width:340px}.cloud button{justify-self:start}details{margin-top:24px}details>div{margin-top:10px}summary{color:var(--muted)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.set-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;align-items:end}.danger{color:#ffb4ab}.scroll-list{max-height:300px;overflow:auto}.historic td{overflow-wrap:anywhere}button{max-width:100%;overflow-wrap:anywhere}input[type=checkbox]{width:24px;min-height:24px}
 @media(max-width:380px){.card{padding:12px}.card-head{grid-template-columns:minmax(0,1fr) minmax(92px,114px)}}
 </style>
 </head>
@@ -29,6 +30,8 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
 <header><h1>Trainingslog</h1></header>
 <nav aria-label="Onderdelen" id="nav">
   <button data-tab="training" type="button" aria-pressed="true">Training</button>
+  <button data-tab="schema" type="button" aria-pressed="false">Schema's</button>
+  <button data-tab="profiel" type="button" aria-pressed="false">Profiel</button>
   <button data-tab="historie" type="button" aria-pressed="false">Historie</button>
 </nav>
 <details id="cloud" class="card cloud" hidden>
@@ -38,8 +41,11 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
     <form id="cloud-login" class="stack" hidden>
       <label>E-mailadres <input name="email" type="email" autocomplete="username" required></label>
       <label>Wachtwoord <input name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="primary">Inloggen</button>
+      <div class="row"><button type="submit" class="primary">Inloggen</button>
+      <button type="button" id="cloud-register">Registreren</button>
+      <button type="button" id="cloud-reset">Wachtwoord herstellen</button></div>
     </form>
+    <p id="cloud-profile" class="muted" hidden></p>
     <div class="row">
       <button id="cloud-upload" type="button" hidden>Lokaal log online opslaan</button>
       <button id="cloud-download" type="button" hidden>Cloudversie ophalen</button>
@@ -57,9 +63,12 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
   </div>
 </details>
 </main>
+<script src="./model.js"></script>
+<script src="./library.js"></script>
+<script src="./ui-v2.js"></script>
 <script>
 'use strict';
-const storageKey = 'trainingslog.v1';
+let storageKey = null;
 const ratings = {
   easy: ['Heel makkelijk', 5],
   fine: ['Redelijk makkelijk', 2.5],
@@ -77,43 +86,15 @@ const validDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.
 const wholePositive = (v) => Number.isInteger(v) && v > 0;
 const repSpec = (v) => typeof v === 'string' && /^\d+(?:[–-]\d+)?$/.test(v);
 
-function validate(value) {
-  if (value?.version !== 1 || !Array.isArray(value.days) || !value.days.length || !Array.isArray(value.sessions)) throw Error('Kies een geldig trainingslogbestand.');
-  const days = new Map();
-  const exercises = new Map();
-  for (const day of value.days) {
-    if (!day?.id || days.has(day.id) || typeof day.name !== 'string' || typeof day.title !== 'string' || !Array.isArray(day.exercises) || (day.note != null && typeof day.note !== 'string')) throw Error('Het weekprogramma is ongeldig.');
-    days.set(day.id, day);
-    for (const exercise of day.exercises) {
-      if (!exercise?.id || exercises.has(exercise.id) || typeof exercise.name !== 'string' || !wholePositive(exercise.sets) || !repSpec(exercise.reps) || !['kg','body'].includes(exercise.unit) || (exercise.start !== null && !validWeight(exercise.start))) throw Error('Een oefening in het bestand is ongeldig.');
-      exercises.set(exercise.id, day.id);
-    }
-    for (const exercise of day.exercises) {
-      if (exercise.alternativeFor && !day.exercises.some((original) => original.id === exercise.alternativeFor && !original.alternativeFor)) throw Error('Een vervangende oefening is ongeldig.');
-    }
-  }
-  const dates = new Set();
-  for (const session of value.sessions) {
-    const key = session?.date + '/' + session?.dayId;
-    if (!validDate(session?.date) || !days.has(session.dayId) || dates.has(key) || !Array.isArray(session.entries) || !session.entries.length) throw Error('Een sessie in het bestand is ongeldig.');
-    dates.add(key);
-    const seen = new Set();
-    for (const entry of session.entries) {
-      if (!entry || exercises.get(entry.id) !== session.dayId || seen.has(entry.id) || !Object.hasOwn(ratings,entry.rating) || !wholePositive(entry.sets) || !repSpec(entry.reps) || !validWeight(entry.weight)) throw Error('Een gelogde oefening is ongeldig.');
-      seen.add(entry.id);
-    }
-  }
-  return value;
-}
-
+const M = TrainingModel;
+function validate(value) { return M.migrate(value); }
 let data = null;
 let lastStored = null;
-try {
-  lastStored = localStorage.getItem(storageKey);
-  if (lastStored) data = validate(JSON.parse(lastStored));
-} catch {
-  $('status').textContent = 'Je lokale trainingslog kon niet worden geladen.';
-}
+let cacheBlocked = false;
+// Wait for Firebase to resolve the authenticated account.
+let accountGeneration = 0;
+let accountReady = false;
+let editor = null;
 let tab = 'training';
 let date = isoDate(new Date());
 let dayId = '';
@@ -141,206 +122,60 @@ function setStatus(message) {
   $('status').textContent = message;
 }
 function persist(value) {
+  if (!storageKey) { setStatus('Log eerst in.'); return false; }
+  if (cacheBlocked) { setStatus('De beschadigde lokale kopie wordt niet automatisch overschreven.'); return false; }
   try {
     const storedNow = localStorage.getItem(storageKey);
-    const payload = JSON.stringify(value);
+    const payload = JSON.stringify(validate(value));
     if (storedNow !== lastStored && storedNow !== payload) {
       setStatus('Dit log is gewijzigd in een ander tabblad. Herlaad de pagina om die wijzigingen te zien.');
       return false;
     }
     localStorage.setItem(storageKey, payload);
     lastStored = payload;
-    data = value;
+    data = validate(value);
     return true;
   } catch {
     setStatus('Opslaan is mislukt. Open de site in je gewone browser of maak opslagruimte vrij.');
     return false;
   }
 }
-function proposed(exercise, beforeDate, sessions) {
-  if (exercise.unit === 'body') return 0;
-  const last = sessions.filter((item) => item.date < beforeDate)
-    .sort((a,b) => b.date.localeCompare(a.date))
-    .map((item) => item.entries.find((entry) => entry.id === exercise.id))
-    .find(Boolean);
-  return last ? Math.round((last.weight + ratings[last.rating][1])*100)/100 : exercise.start;
+// Schema, training and history rendering live in ui-v2.js.
+// Advice is derived from the remaining historical sessions on every render.
+function commitHistory(session,replacement) {
+  if (!data || !data.sessions.includes(session)) return setStatus('Deze training is gewijzigd. Open de historie opnieuw.');
+  if (draftChanged && !window.confirm('Je hebt een niet-opgeslagen training. Verwerpen?')) return;
+  const sessions = data.sessions.filter(item=>item!==session);
+  if (replacement) {
+    if (sessions.some(item=>item.dayId===replacement.dayId && item.date===replacement.date))
+      return setStatus('Voor deze trainingsdag bestaat al een training op die datum.');
+    sessions.push(replacement);
+  }
+  if (!persist({...data,sessions})) return;
+  drafts = new Map();
+  draftChanged = false;
+  render();
+  setStatus('Historie bijgewerkt; toekomstige adviezen zijn opnieuw berekend.');
+  window.dispatchEvent(new Event('trainingslog:save'));
 }
-function preferredDay() {
-  const weekday = (new Date(date + 'T12:00:00').getDay()+6)%7;
-  return data.days[weekday] || data.days[0];
+function removeHistory(session,entry=null) {
+  const full = !entry || session.entries.length===1;
+  if (!window.confirm(full ? 'Deze volledige trainingssessie definitief verwijderen?' : 'Deze oefening definitief uit de training verwijderen?')) return;
+  commitHistory(session,full ? null : {...session,entries:session.entries.filter(item=>item!==entry)});
 }
-function createDraft(day, original) {
-  const logged = data.sessions.find((session) => session.dayId === day.id && session.date === date);
-  const choices = [original,...day.exercises.filter((item) => item.alternativeFor === original.id)];
-  const entry = logged?.entries.find((item) => choices.some((choice) => choice.id === item.id));
-  const exercise = choices.find((choice) => choice.id === entry?.id) || original;
-  const weight = entry?.weight ?? proposed(exercise, date, data.sessions);
-  return {id:exercise.id, weight:weight == null ? '' : String(weight), sets:String(entry?.sets ?? exercise.sets), reps:entry?.reps ?? exercise.reps, rating:entry?.rating ?? (logged ? 'skip' : '')};
-}
-function drawExercise(day, original, draft) {
-  const exercise = day.exercises.find((item) => item.id === draft.id);
-  const card = el('article', null, {class:'card'});
-  const header = el('div', null, {class:'card-head'});
-  const title = el('div');
-  title.append(el('h3', exercise.name), el('small', exercise.sets + ' × ' + exercise.reps + (original.optional ? ' · optioneel' : '')));
-  const alternatives = day.exercises.filter((item) => item.alternativeFor === original.id);
-  if (alternatives.length) {
-    const swap = el('select',null,{'aria-label':'Oefening kiezen'});
-    for (const choice of [original,...alternatives]) swap.append(el('option',choice.name,{value:choice.id}));
-    swap.value = draft.id;
-    swap.onchange = () => {
-      const replacement = day.exercises.find((item) => item.id === swap.value);
-      const weight = proposed(replacement, date, data.sessions);
-      draftChanged = true;
-      Object.assign(draft, {id:replacement.id, sets:String(replacement.sets), reps:replacement.reps, rating:'',weight:weight == null ? '' : String(weight)});
-      render();
-    };
-    title.append(swap);
-  }
-  header.append(title);
-  if (exercise.unit === 'kg') {
-    const weight = el('input',null,{type:'text',inputmode:'decimal',placeholder:'bijv. 60',value:draft.weight});
-    weight.oninput = () => {draftChanged = true; draft.weight = weight.value;};
-    header.append(label('Gewicht (kg)',weight));
-  } else {
-    header.append(el('small','Lichaamsgewicht'));
-  }
-  card.append(header);
-  const reps = el('div',null,{class:'reps'});
-  const actualSets = el('input', null, {type:'number',min:'1',step:'1',value:draft.sets});
-  actualSets.oninput = () => {draftChanged = true; draft.sets = actualSets.value;};
-  const actualReps = el('input', null, {type:'text',inputmode:'text',value:draft.reps});
-  actualReps.oninput = () => {draftChanged = true; draft.reps = actualReps.value;};
-  reps.append(label('Sets uitgevoerd',actualSets),label('Reps per set',actualReps));
-  card.append(reps);
-  const choices = el('div',null,{class:'choices',role:'group','aria-label':'Resultaat ' + exercise.name});
-  const keys = exercise.unit === 'kg' ? ['easy','fine','barely','missed'] : ['recorded','missed'];
-  if (draft.rating === 'recorded' && exercise.unit === 'kg') keys.push('recorded');
-  keys.push('skip');
-  const choicesButtons = [];
-  for (const key of keys) {
-    const choice = button(key==='skip' ? 'Overgeslagen' : ratings[key][0], () => {
-      draftChanged = true;
-      draft.rating = key;
-      choicesButtons.forEach(([id, item]) => item.setAttribute('aria-pressed',String(id === key)));
-    },key==='skip' ? 'skip' : '',draft.rating===key);
-    choicesButtons.push([key,choice]);
-    choices.append(choice);
-  }
-  card.append(choices);
-  return card;
-}
-function saveTraining(day, routine) {
-  const entries = [];
-  for (const original of routine) {
-    const draft = drafts.get(original.id);
-    const exercise = day.exercises.find((item) => item.id === draft.id);
-    if (draft.rating === 'skip' || (!draft.rating && original.optional)) continue;
-    if (!draft.rating) return setStatus('Kies bij ' + exercise.name + ' hoe het ging of tik op Overgeslagen.');
-    const sets = Number(draft.sets);
-    const reps = draft.reps.trim();
-    const rawWeight = draft.weight.trim().replace(',','.');
-    const weight = exercise.unit === 'body' ? 0 : Number(rawWeight);
-    if (exercise.unit === 'kg' && (!rawWeight || !validWeight(weight))) return setStatus('Vul het gebruikte gewicht in voor ' + exercise.name + '.');
-    if (!wholePositive(sets) || !repSpec(reps)) return setStatus('Controleer de sets en reps bij ' + exercise.name + '.');
-    entries.push({id:draft.id,weight,sets,reps,rating:draft.rating});
-  }
-  if (!entries.length) return setStatus('Vul minstens één oefening in.');
-  const sessions = data.sessions.filter((item) => item.dayId !== day.id || item.date !== date);
-  sessions.push({dayId:day.id,date,entries});
-  if (persist({...data,sessions})) {
-    drafts = new Map();
-    draftChanged = false;
-    tab = 'historie';
-    render();
-    setStatus('Training opgeslagen op dit apparaat.');
-    window.dispatchEvent(new Event('trainingslog:save'));
-  }
-}
-function drawTraining() {
-  const day = data.days.find((item) => item.id === dayId) || preferredDay();
-  const daySelect = el('select');
-  for (const option of data.days) daySelect.append(el('option',option.name + ' · ' + option.title,{value:option.id}));
-  daySelect.value = day.id;
-  daySelect.onchange = () => {
-    dayId = daySelect.value;
-    drafts = new Map();
-    draftChanged = false;
-    setStatus('');
-    render();
-  };
-  const dateInput = el('input',null,{type:'date',value:date});
-  dateInput.onchange = () => {
-    if (!validDate(dateInput.value)) {dateInput.value = date; return;}
-    date = dateInput.value;
-    dayId = '';
-    drafts = new Map();
-    draftChanged = false;
-    setStatus('');
-    render();
-  };
-  const toolbar = el('div',null,{class:'toolbar'});
-  toolbar.append(label('Trainingsdag',daySelect),label('Datum',dateInput));
-  const screen = $('screen');
-  screen.append(toolbar,el('h2',day.title,{class:'section'}));
-  if (day.note) screen.append(el('p',day.note,{class:'muted'}));
-  const routine = day.exercises.filter((item) => !item.alternativeFor);
-  if (!routine.length) return;
-  const cards = el('div',null,{class:'stack section'});
-  for (const exercise of routine) {
-    if (!drafts.has(exercise.id)) drafts.set(exercise.id,createDraft(day,exercise));
-    cards.append(drawExercise(day,exercise,drafts.get(exercise.id)));
-  }
-  screen.append(cards,button('Training opslaan',()=>saveTraining(day,routine),'primary section'));
-}
-function drawHistory() {
-  const screen = $('screen');
-  screen.append(el('h2','Historie'));
-  const sessions = [...data.sessions].sort((a,b) => b.date.localeCompare(a.date));
-  if (!sessions.length) {
-    screen.append(el('p','Je opgeslagen trainingen verschijnen hier.',{class:'muted'}));
-    return;
-  }
-  const history = el('div',null,{class:'stack section'});
-  for (const session of sessions) {
-    const day = data.days.find((item) => item.id === session.dayId);
-    const card = el('article',null,{class:'card'});
-    card.append(el('h3',formatDate(session.date)));
-    const table = el('table',null,{class:'historic'});
-    table.append(el('caption',day.title));
-    const tbody = el('tbody');
-    for (const entry of session.entries) {
-      const exercise = day.exercises.find((item) => item.id === entry.id);
-      const tr = el('tr');
-      const left = el('td',exercise.name);
-      left.append(el('br'),el('small',entry.sets + ' × ' + entry.reps));
-      const right = el('td',exercise.unit==='body' ? 'Lichaamsgewicht' : formatKg(entry.weight));
-      right.append(el('br'),el('small',ratings[entry.rating][0]));
-      tr.append(left,right);
-      tbody.append(tr);
-    }
-    table.append(tbody);
-    card.append(table,button('Bewerken',() => {
-      tab = 'training';
-      date = session.date;
-      dayId = day.id;
-      drafts = new Map();
-      draftChanged = false;
-      setStatus('');
-      render();
-    }));
-    history.append(card);
-  }
-  screen.append(history);
-}
+// Historical editing uses immutable snapshots (ui-v2.js).
 async function importFile(input) {
   const file = input.files[0];
-  if (!file) return;
+  if (!file || !storageKey || (!accountReady && !data)) return;
+  const expectedAccount = accountGeneration;
   try {
     const imported = validate(JSON.parse(await file.text()));
-    if (data && !window.confirm('Wil je je huidige schema en historie vervangen door dit bestand?')) return;
+    if (expectedAccount !== accountGeneration || !storageKey) return;
+    if (data && !window.confirm('Wil je je huidige schema en historie vervangen door dit bestand? Exporteer eerst een back-up.')) return;
+    if (draftChanged && !window.confirm('Niet-opgeslagen wijzigingen verwerpen?')) return;
     if (persist(imported)) {
       dayId = '';
+      editor = null;
       tab = 'training';
       date = isoDate(new Date());
       drafts = new Map();
@@ -357,31 +192,50 @@ async function importFile(input) {
 }
 function render() {
   $('screen').replaceChildren();
-  $('nav').hidden = !data;
-  $('data').hidden = !data;
-  for (const item of $('nav').querySelectorAll('button')) item.setAttribute('aria-pressed',String(item.dataset.tab===tab));
-  if (!data) {
-    const input = el('input',null,{type:'file',accept:'.json,application/json'});
-    input.onchange = () => importFile(input);
-    const intro = el('div',null,{class:'card stack'});
-    intro.append(el('h2','Laad je trainingsschema'),el('p','Kies je persoonlijke trainingsbestand om te beginnen.',{class:'muted'}),label('Trainingsbestand (.json)',input));
-    $('screen').append(intro);
+  $('nav').hidden = !storageKey || !data;
+  $('data').hidden = !storageKey || !data;
+  if (!storageKey) {
+    $('screen').append(el('p','Log in of maak een account aan om je persoonlijke trainingslog te openen.',{class:'card'}));
     return;
   }
-  if (tab==='training') drawTraining();
+  for (const item of $('nav').querySelectorAll('button')) item.setAttribute('aria-pressed',String(item.dataset.tab===tab));
+  if (!data) {
+    const intro=el('div',null,{class:'card stack'});
+    if (cacheBlocked) {
+      intro.append(el('h2','Lokale kopie vereist herstel'),el('p','De opgeslagen gegevens konden niet worden gelezen. Er is niets overschreven. Download de oorspronkelijke kopie voordat je herstel uitvoert.'),button('Oorspronkelijke lokale kopie downloaden',()=>{
+        if(!storageKey||!cacheBlocked||lastStored==null)return;
+        const url=URL.createObjectURL(new Blob([lastStored],{type:'application/json'}));
+        const link=el('a',null,{href:url,download:'trainingslog-herstel.json'});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }));
+    }
+    else if (!accountReady) { intro.append(el('h2','Persoonlijk log ophalen'),el('p','Wacht op de online controle. Vernieuw de synchronisatie als de verbinding niet lukt.')); }
+    else {
+      const input=el('input',null,{type:'file',accept:'.json,application/json'});
+      input.onchange=()=>importFile(input);
+      intro.append(el('h2','Begin met TrainingLog'),el('p','Importeer je eigen back-up als je al trainingen hebt. Maak alleen een nieuw log als je nog geen gegevens hebt.'),label('Trainingsbestand (.json)',input),button('Nieuw persoonlijk log',()=>{
+        if (!accountReady||data||!storageKey||!confirm('Een nieuw leeg log aanmaken? Gebruik een back-up als je al trainingen hebt.'))return;
+        if(persist(M.empty())){tab='schema';render();window.dispatchEvent(new Event('trainingslog:save'));}
+      },'primary'));
+    }
+    $('screen').append(intro);return;
+  }
+  if(tab==='training')drawTraining();
+  else if(tab==='schema')drawSchema();
+  else if(tab==='profiel')drawProfile();
   else drawHistory();
 }
+function discardDraft() {
+  if(draftChanged&&!confirm('Niet-opgeslagen wijzigingen verwerpen?'))return false;
+  drafts=new Map();draftChanged=false;editor=null;return true;
+}
 for (const item of $('nav').querySelectorAll('button')) item.onclick = () => {
-  if (item.dataset.tab === 'training' && tab === 'historie' && drafts.size === 0) {
-    date = isoDate(new Date());
-    dayId = '';
-  }
-  tab = item.dataset.tab;
-  setStatus('');
-  render();
+  if(!discardDraft())return;
+  if(item.dataset.tab!==tab){date=isoDate(new Date());dayId='';}
+  tab=item.dataset.tab;setStatus('');render();
 };
 $('import').onchange = () => importFile($('import'));
 $('export').onclick = () => {
+  if (!storageKey || !data) return;
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url = URL.createObjectURL(blob);
   const link = el('a',null,{href:url,download:'trainingslog-' + isoDate(new Date()) + '.json'});
@@ -392,11 +246,40 @@ $('export').onclick = () => {
 };
 render();
 window.trainingLog = {
-  payload: () => data ? JSON.stringify(data) : null,
+  switchAccount(uid,projectId='trainingslog-3ddb6') {
+    accountGeneration++;
+    accountReady=false;
+    editor=null;
+    storageKey = uid ? 'trainingslog.v2.account.' + encodeURIComponent(projectId) + '.' + encodeURIComponent(uid) : null;
+    data = null;
+    lastStored = null;
+    cacheBlocked=false;
+    drafts = new Map();
+    draftChanged = false;
+    dayId = '';
+    date = isoDate(new Date());
+    tab = 'training';
+    setStatus('');
+    if (storageKey) {
+      try {
+        lastStored = localStorage.getItem(storageKey);
+        if (lastStored) data = validate(JSON.parse(lastStored));
+      } catch {
+        cacheBlocked=true;
+        setStatus('Je persoonlijke lokale log kon niet worden geladen. De oorspronkelijke kopie blijft bewaard.');
+      }
+    }
+    render();
+  },
+  setReady(value) { if(storageKey && accountReady!==value){accountReady=value;if(!data)render();} },
+  canonical(payload) { return payload == null ? null : JSON.stringify(validate(JSON.parse(payload))); },
+  payload: () => storageKey && data ? JSON.stringify(data) : null,
   hasDraft: () => draftChanged,
   applyCloud(payload) {
+    if(cacheBlocked) throw Error('De beschadigde lokale kopie moet eerst worden veiliggesteld; er is niets overschreven.');
     const imported = validate(JSON.parse(payload));
     if (!persist(imported)) throw Error('De cloudversie kon lokaal niet worden opgeslagen.');
+    editor=null;
     drafts = new Map();
     draftChanged = false;
     render();
