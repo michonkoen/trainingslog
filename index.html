@@ -169,7 +169,8 @@ async function importFile(input) {
   try {
     const imported = validate(JSON.parse(await file.text()));
     if (expectedAccount !== accountGeneration || !storageKey) return;
-    if (data && !window.confirm('Wil je je huidige schema en historie vervangen door dit bestand?')) return;
+    if (data && !window.confirm('Wil je je huidige schema en historie vervangen door dit bestand? Exporteer eerst een back-up.')) return;
+    if (draftChanged && !window.confirm('Niet-opgeslagen wijzigingen verwerpen?')) return;
     if (persist(imported)) {
       dayId = '';
       editor = null;
@@ -219,7 +220,7 @@ function discardDraft() {
   drafts=new Map();draftChanged=false;editor=null;return true;
 }
 for (const item of $('nav').querySelectorAll('button')) item.onclick = () => {
-  if(item.dataset.tab!==tab&&!discardDraft())return;
+  if(!discardDraft())return;
   if(item.dataset.tab!==tab){date=isoDate(new Date());dayId='';}
   tab=item.dataset.tab;setStatus('');render();
 };

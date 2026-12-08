@@ -83,14 +83,14 @@ function actualEditor(container,actual,unit,dirty){
   container.replaceChildren();
   actual.forEach((a,i)=>{
     const row=el('div',null,{class:'set-row'});row.append(el('small','Set '+(i+1)));
-    function add(key,title,max,step=1){const x=numField(a[key],0,max,step);x.oninput=()=>{a[key]=x.value===''?NaN:Number(x.value);dirty();};row.append(label(title,x));}
+    function add(key,title,max,step=1){const x=numField(Number.isNaN(a[key])?'':a[key],0,max,step);x.oninput=()=>{a[key]=x.value===''?NaN:Number(x.value);dirty();};row.append(label(title,x));}
     if(unit==='kg')add('weight','Gewicht (kg)',10000,'any');
     if(unit==='kg'||unit==='body')add('reps','Herhalingen',10000);
     else {add('seconds','Tijd (sec)',86400,'any');if(unit==='distance')add('meters','Afstand (m)',10000000,'any');}
     container.append(row);
   });
 }
-function makeDraft(e){const target=M.advice(e,date,data.sessions);return {id:e.id,target,actual:Array.from({length:target.sets},()=>actualDefault(e,target)),rating:'',confirmed:false};}
+function makeDraft(e){const target=M.advice(e,date,data.sessions);const missing=e.unit==='kg'&&e.start===null&&!M.latest(e,date,data.sessions);return {id:e.id,target,actual:Array.from({length:target.sets},()=>({...actualDefault(e,target),...(missing?{weight:NaN}:{})})),rating:'',confirmed:false};}
 function drawTraining(){
   const screen=$('screen');screen.append(el('h2','Training'));
   if(!data.days.length){screen.append(el('p','Maak eerst een trainingsdag aan.'),button('Naar schema’s',()=>{tab='schema';render();},'primary'));return;}
@@ -109,10 +109,11 @@ function drawTraining(){
     if(!drafts.has(original.id))drafts.set(original.id,makeDraft(original));
     const draft=drafts.get(original.id),e=day.exercises.find(x=>x.id===draft.id);
     const card=el('article',null,{class:'card stack'}),dirty=()=>{draftChanged=true;};
-    const planned=e.unit==='kg'||e.unit==='body'?e.reps+' herh.'+(e.unit==='kg'?' · '+formatKg(e.start??0):''):unitText(e.unit,actualDefault(e,draft.target));
+    const planned=e.unit==='kg'||e.unit==='body'?e.reps+' herh.'+(e.unit==='kg'?' · '+(e.start===null?'gewicht nog niet ingesteld':formatKg(e.start)):''):unitText(e.unit,actualDefault(e,draft.target));
     card.append(el('h3',e.name),el('small','Gepland: '+e.sets+' sets · '+planned),el('p','Advies: '+draft.target.sets+' sets · '+unitText(e.unit,actualDefault(e,draft.target))));
     const prior=M.latest(e,date,data.sessions);
     if(prior)card.append(el('small','Vorige: '+prior.sets+' sets · '+(prior.actual?prior.actual.map(x=>unitText(e.unit,x)).join(' / '):prior.reps+' herh. · '+formatKg(prior.weight))+' · '+M.ratings[prior.rating]));
+    if(e.unit==='kg'&&e.start===null&&!prior)card.append(el('small','Vul het werkelijke gewicht in; er is nog geen startgewicht ingesteld.'));
     if(e.notes||e.rest)card.append(el('small',[e.notes,e.rest?'Rust '+e.rest+' sec':''].filter(Boolean).join(' · ')));
     const alternatives=day.exercises.filter(x=>x.alternativeFor===original.id);
     if(alternatives.length){const swap=selectField(Object.fromEntries([original,...alternatives].map(x=>[x.id,x.name])),e.id);swap.onchange=()=>{if(!confirm('Andere oefening kiezen en invoer voor deze oefening vervangen?')){swap.value=e.id;return;}drafts.set(original.id,makeDraft(day.exercises.find(x=>x.id===swap.value)));dirty();render();};card.append(label('Oefening kiezen',swap));}

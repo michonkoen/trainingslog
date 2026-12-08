@@ -10,6 +10,11 @@ function buildModel(){
   const fail=()=>{throw Error('Ongeldig trainingslogbestand.');};
   function validDate(s){return str(s)&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;}
   function range(s){if(!str(s)||!/^\d+(?:[–-]\d+)?$/.test(s))return null;const [a,b=a]=s.split(/[–-]/).map(Number);return int(a)&&int(b)&&b>=a?[a,b]:null;}
+  function loggedRange(s){
+    if(!str(s)||!/^\d+(?:[–-]\d+)?$/.test(s))return null;
+    const [a,b=a]=s.split(/[–-]/).map(Number);
+    return int(a,0)&&int(b,0)&&b>=a?[a,b]:null;
+  }
   function config(e){
     const r=range(e.reps)||[1,1];
     return {...e,strategy:e.strategy??(e.unit==='kg'?'A':'F'),fixedVariable:e.fixedVariable??'reps',maxSets:e.maxSets??e.sets,maxReps:e.maxReps??r[1],step:e.step??2.5,rest:e.rest??0,notes:e.notes??'',tags:e.tags??[],duration:e.duration??60,distance:e.distance??1000};
@@ -36,7 +41,7 @@ function buildModel(){
       if(!validDate(s?.date)||!id(s.dayId)||!text(s.dayTitle)||sessionKeys.has(key)||!Array.isArray(s.entries)||!s.entries.length)fail();
       sessionKeys.add(key);const seen=new Set();
       for(const e of s.entries){
-        if(!id(e?.id)||seen.has(e.id)||!text(e.name)||!Object.hasOwn(units,e.unit)||!Object.hasOwn(ratings,e.rating)||!int(e.sets,1,100)||!(range(e.reps)||/^0(?:-[1-9]\d*)?$/.test(e.reps))||!isNum(e.weight))fail();
+        if(!id(e?.id)||seen.has(e.id)||!text(e.name)||!Object.hasOwn(units,e.unit)||!Object.hasOwn(ratings,e.rating)||!int(e.sets,1,100)||!loggedRange(e.reps)||!isNum(e.weight))fail();
         if(e.actual!=null&&(!Array.isArray(e.actual)||e.actual.length!==e.sets||!e.actual.every(a=>validActual(a,e.unit))))fail();
         if(e.target!=null&&(!int(e.target.sets,1,100)||!int(e.target.reps)||!isNum(e.target.weight)))fail();
         seen.add(e.id);
@@ -67,13 +72,18 @@ function buildModel(){
     const strategy=e.strategy==='E'?(e.fixedVariable==='sets'?'C':'B'):e.strategy;
     const variableWeight=e.unit==='kg'&&(strategy==='A'||strategy==='D');
     const t=prior.target;
-    const observed=prior.actual?.length?Math.min(...prior.actual.map(a=>a.reps)):(range(prior.reps)?.[0]??0);
+    const observed=prior.actual?.length?Math.min(...prior.actual.map(a=>a.reps)):(loggedRange(prior.reps)?.[0]??0);
     const actualWeight=prior.actual?.length?Math.min(...prior.actual.map(a=>a.weight)):prior.weight;
     let weight=variableWeight?(t?.weight??actualWeight):base.weight;
     let sets=(strategy==='A'||strategy==='C'||strategy==='D')?Math.max(1,Math.min(e.maxSets,t?.sets??prior.sets)):base.sets;
     let reps=(strategy==='B'||strategy==='D')?Math.max(1,Math.min(e.maxReps,t?.reps??observed)):low;
     const completed=prior.sets>= (t?.sets??e.sets)&&observed>=(t?.reps??low)&& (e.unit!=='kg'||actualWeight>=(t?.weight??weight));
-    if(prior.rating==='missed'||!completed||prior.rating==='recorded')return {weight,sets,reps};
+    // A lower corrected/performed weight must not trigger an increase based on the old plan.
+    if(prior.rating==='missed'||!completed||prior.rating==='recorded'){
+      if(variableWeight)weight=Math.min(weight,actualWeight);
+      return {weight,sets,reps};
+    }
+    if(variableWeight)weight=actualWeight;
     const easy=prior.rating==='easy',fine=prior.rating==='fine',barely=prior.rating==='barely';
     const moreSets=()=>{sets=Math.min(e.maxSets,sets+1);};
     const moreReps=(n)=>{reps=Math.min(e.maxReps,reps+n);};
