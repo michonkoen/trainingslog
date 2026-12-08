@@ -38,8 +38,11 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
     <form id="cloud-login" class="stack" hidden>
       <label>E-mailadres <input name="email" type="email" autocomplete="username" required></label>
       <label>Wachtwoord <input name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="primary">Inloggen</button>
+      <div class="row"><button type="submit" class="primary">Inloggen</button>
+      <button type="button" id="cloud-register">Registreren</button>
+      <button type="button" id="cloud-reset">Wachtwoord herstellen</button></div>
     </form>
+    <p id="cloud-profile" class="muted" hidden></p>
     <div class="row">
       <button id="cloud-upload" type="button" hidden>Lokaal log online opslaan</button>
       <button id="cloud-download" type="button" hidden>Cloudversie ophalen</button>
@@ -59,7 +62,7 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
 </main>
 <script>
 'use strict';
-const storageKey = 'trainingslog.v1';
+let storageKey = null;
 const ratings = {
   easy: ['Heel makkelijk', 5],
   fine: ['Redelijk makkelijk', 2.5],
@@ -108,12 +111,8 @@ function validate(value) {
 
 let data = null;
 let lastStored = null;
-try {
-  lastStored = localStorage.getItem(storageKey);
-  if (lastStored) data = validate(JSON.parse(lastStored));
-} catch {
-  $('status').textContent = 'Je lokale trainingslog kon niet worden geladen.';
-}
+// Wait for Firebase to resolve the authenticated account.
+let accountGeneration = 0;
 let tab = 'training';
 let date = isoDate(new Date());
 let dayId = '';
@@ -141,9 +140,10 @@ function setStatus(message) {
   $('status').textContent = message;
 }
 function persist(value) {
+  if (!storageKey) { setStatus('Log eerst in.'); return false; }
   try {
     const storedNow = localStorage.getItem(storageKey);
-    const payload = JSON.stringify(value);
+    const payload = JSON.stringify(validate(value));
     if (storedNow !== lastStored && storedNow !== payload) {
       setStatus('Dit log is gewijzigd in een ander tabblad. Herlaad de pagina om die wijzigingen te zien.');
       return false;
@@ -316,28 +316,76 @@ function drawHistory() {
       left.append(el('br'),el('small',entry.sets + ' × ' + entry.reps));
       const right = el('td',exercise.unit==='body' ? 'Lichaamsgewicht' : formatKg(entry.weight));
       right.append(el('br'),el('small',ratings[entry.rating][0]));
+      right.append(el('br'),button('Verwijder oefening', () => removeHistory(session,entry)));
       tr.append(left,right);
       tbody.append(tr);
     }
     table.append(tbody);
-    card.append(table,button('Bewerken',() => {
-      tab = 'training';
-      date = session.date;
-      dayId = day.id;
-      drafts = new Map();
-      draftChanged = false;
-      setStatus('');
-      render();
-    }));
+    const actions = el('div',null,{class:'row'});
+    actions.append(button('Bewerken',()=>editHistory(card,session,day)),button('Verwijder training',()=>removeHistory(session)));
+    card.append(table,actions);
     history.append(card);
   }
   screen.append(history);
 }
+// Advice is derived from the remaining historical sessions on every render.
+function commitHistory(session,replacement) {
+  if (!data || !data.sessions.includes(session)) return setStatus('Deze training is gewijzigd. Open de historie opnieuw.');
+  if (draftChanged && !window.confirm('Je hebt een niet-opgeslagen training. Verwerpen?')) return;
+  const sessions = data.sessions.filter(item=>item!==session);
+  if (replacement) {
+    if (sessions.some(item=>item.dayId===replacement.dayId && item.date===replacement.date))
+      return setStatus('Voor deze trainingsdag bestaat al een training op die datum.');
+    sessions.push(replacement);
+  }
+  if (!persist({...data,sessions})) return;
+  drafts = new Map();
+  draftChanged = false;
+  render();
+  setStatus('Historie bijgewerkt; toekomstige adviezen zijn opnieuw berekend.');
+  window.dispatchEvent(new Event('trainingslog:save'));
+}
+function removeHistory(session,entry=null) {
+  const full = !entry || session.entries.length===1;
+  if (!window.confirm(full ? 'Deze volledige trainingssessie definitief verwijderen?' : 'Deze oefening definitief uit de training verwijderen?')) return;
+  commitHistory(session,full ? null : {...session,entries:session.entries.filter(item=>item!==entry)});
+}
+function editHistory(card,session,day) {
+  const form = el('form',null,{class:'stack'});
+  const dateField = el('input',null,{type:'date',value:session.date,required:''});
+  form.append(label('Trainingsdatum',dateField));
+  const fields = session.entries.map(entry=>{
+    const exercise=day.exercises.find(item=>item.id===entry.id);
+    const group=el('div',null,{class:'card stack'});
+    group.append(el('h3',exercise.name));
+    const weight=el('input',null,{type:'number',min:'0',step:'any',value:String(entry.weight),required:''});
+    const sets=el('input',null,{type:'number',min:'1',step:'1',value:String(entry.sets),required:''});
+    const reps=el('input',null,{type:'text',value:entry.reps,required:''});
+    const rating=el('select');
+    for (const [key,value] of Object.entries(ratings)) rating.append(el('option',value[0],{value:key}));
+    rating.value=entry.rating;
+    if(exercise.unit==='body') weight.disabled=true;
+    group.append(label('Gewicht (kg)',weight),label('Sets',sets),label('Herhalingen',reps),label('Beoordeling',rating));
+    form.append(group);
+    return {entry,weight,sets,reps,rating};
+  });
+  form.append(el('button','Wijzigingen opslaan',{type:'submit',class:'primary'}),button('Annuleren',render));
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const entries=fields.map(({entry,weight,sets,reps,rating})=>({...entry,weight:Number(weight.value),sets:Number(sets.value),reps:reps.value.trim(),rating:rating.value}));
+    if (!validDate(dateField.value)||entries.some(item=>!validWeight(item.weight)||!wholePositive(item.sets)||!repSpec(item.reps)||!Object.hasOwn(ratings,item.rating)))
+      return setStatus('Controleer datum, gewicht, sets, herhalingen en beoordeling.');
+    commitHistory(session,{...session,date:dateField.value,entries});
+  };
+  card.replaceChildren(el('h3','Training bewerken'),form);
+}
 async function importFile(input) {
   const file = input.files[0];
-  if (!file) return;
+  if (!file || !storageKey) return;
+  const expectedAccount = accountGeneration;
   try {
     const imported = validate(JSON.parse(await file.text()));
+    if (expectedAccount !== accountGeneration || !storageKey) return;
     if (data && !window.confirm('Wil je je huidige schema en historie vervangen door dit bestand?')) return;
     if (persist(imported)) {
       dayId = '';
@@ -357,8 +405,12 @@ async function importFile(input) {
 }
 function render() {
   $('screen').replaceChildren();
-  $('nav').hidden = !data;
-  $('data').hidden = !data;
+  $('nav').hidden = !storageKey || !data;
+  $('data').hidden = !storageKey || !data;
+  if (!storageKey) {
+    $('screen').append(el('p','Log in of maak een account aan om je persoonlijke trainingslog te openen.',{class:'card'}));
+    return;
+  }
   for (const item of $('nav').querySelectorAll('button')) item.setAttribute('aria-pressed',String(item.dataset.tab===tab));
   if (!data) {
     const input = el('input',null,{type:'file',accept:'.json,application/json'});
@@ -382,6 +434,7 @@ for (const item of $('nav').querySelectorAll('button')) item.onclick = () => {
 };
 $('import').onchange = () => importFile($('import'));
 $('export').onclick = () => {
+  if (!storageKey || !data) return;
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url = URL.createObjectURL(blob);
   const link = el('a',null,{href:url,download:'trainingslog-' + isoDate(new Date()) + '.json'});
@@ -392,7 +445,28 @@ $('export').onclick = () => {
 };
 render();
 window.trainingLog = {
-  payload: () => data ? JSON.stringify(data) : null,
+  switchAccount(uid) {
+    accountGeneration++;
+    storageKey = uid ? 'trainingslog.v2.account.' + encodeURIComponent(uid) : null;
+    data = null;
+    lastStored = null;
+    drafts = new Map();
+    draftChanged = false;
+    dayId = '';
+    date = isoDate(new Date());
+    tab = 'training';
+    setStatus('');
+    if (storageKey) {
+      try {
+        lastStored = localStorage.getItem(storageKey);
+        if (lastStored) data = validate(JSON.parse(lastStored));
+      } catch {
+        setStatus('Je persoonlijke lokale log kon niet worden geladen.');
+      }
+    }
+    render();
+  },
+  payload: () => storageKey && data ? JSON.stringify(data) : null,
   hasDraft: () => draftChanged,
   applyCloud(payload) {
     const imported = validate(JSON.parse(payload));
