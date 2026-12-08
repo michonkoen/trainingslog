@@ -5,7 +5,24 @@ const log = window.trainingLog;
 const panel = document.getElementById('cloud');
 panel.hidden = false;
 
-if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
+// Emulator mode is opt-in and fails closed on non-local hosts.
+const requestedEmulator = new URLSearchParams(location.search).get('emulator') === '1';
+const localHost = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const emulatorMode = requestedEmulator && localHost;
+const config = emulatorMode
+  ? {apiKey:'demo-api-key',authDomain:'demo-traininglog.firebaseapp.com',projectId:'demo-traininglog',appId:'1:123456789:web:demo'}
+  : firebaseConfig;
+if(emulatorMode) {
+  const marker=document.createElement('p');
+  marker.textContent='LOKALE TESTOMGEVING – geen productiegegevens';
+  marker.setAttribute('role','status');
+  panel.before(marker);
+}
+
+if (requestedEmulator && !localHost) {
+  panel.open=true;
+  get('status').textContent='Testmodus is uitsluitend beschikbaar op localhost.';
+} else if (config.apiKey && config.projectId && config.appId) {
   startCloud().catch(() => {
     panel.open = true;
     get('status').textContent = 'Online opslag is onbereikbaar. Je log op dit apparaat is nog beschikbaar.';
@@ -21,9 +38,13 @@ async function startCloud() {
     import(sdk + 'firebase-auth.js'),
     import(sdk + 'firebase-firestore.js')
   ]);
-  const app = appSDK.initializeApp(firebaseConfig);
+  const app = appSDK.initializeApp(config);
   const auth = authSDK.getAuth(app);
   const db = dbSDK.getFirestore(app);
+  if(emulatorMode){
+    authSDK.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:false});
+    dbSDK.connectFirestoreEmulator(db,'127.0.0.1',8080);
+  }
   const form = get('login');
   const signIn = form.querySelector('button');
   const register = get('register');
@@ -54,7 +75,7 @@ async function startCloud() {
 
   function context() {
     const uid = user.uid;
-    const key = 'trainingslog.firebase.' + firebaseConfig.projectId + '.' + uid;
+    const key = 'trainingslog.firebase.' + config.projectId + '.' + uid;
     const ref = dbSDK.doc(db, 'trainingLogs', uid);
     return { key, ref };
   }
@@ -185,7 +206,7 @@ async function startCloud() {
   authSDK.onAuthStateChanged(auth, (current) => {
     generation += 1;
     user = current;
-    log.switchAccount(current?.uid ?? null);
+    log.switchAccount(current?.uid ?? null,config.projectId);
     profile.hidden = !current;
     profile.textContent = current ? 'Ingelogd als ' + (current.email || 'Firebase-gebruiker') : '';
     form.elements.password.value = '';

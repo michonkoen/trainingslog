@@ -1,22 +1,52 @@
-# TrainingLog
+# TrainingLog V2
 
 Statische HTML/CSS/JavaScript-app met Firebase Authentication en Firestore.
-Bestaand v1 JSON-formaat en documentpad `trainingLogs/{uid}` behouden.
+Bestaand cloudpad `trainingLogs/{uid}` en revisieprotocol behouden. De v2-app leest bestaande v1-back-ups/cloudpayloads en bewaart historie als afzonderlijke snapshots (dagnaam, oefening, eenheid, eerder geregistreerde waarden). Oude per-set waarden worden niet verzonnen.
 
-## Conceptwijziging: eerste fase
+## Functionaliteit
 
-- Historie direct aanpassen (datum, gewicht, sets, reps, beoordeling), individuele oefeningen of hele sessies verwijderen na bevestiging. De laatste oefening verwijderen verwijdert de sessie.
-- Progressie wordt afgeleid van de laatste geldige eerdere sessie; er is geen aparte adviescache.
-- Registratie en wachtwoordherstel via Firebase; lokale data per Firebase-UID; scherm en concepttraining worden gewist bij accountwisseling.
-- Firestore-regels beperken toegang tot het eigen document. **Niet automatisch in productie geïnstalleerd.** Clientcache is niet versleuteld; gebruik aparte browserprofielen op gedeelde apparaten.
+- Registratie, inloggen, uitloggen, wachtwoordherstel en eigen profiel/instellingen.
+- Persoonlijke trainingsdagen aanmaken, bewerken, dupliceren, verwijderen en oefeningen ordenen. Bestaande alternatieven/optionele oefeningen blijven ondersteund.
+- 78 standaardoefeningen, categorieën/subcategorieën, zoekfunctie, persoonlijke oefeningen en tags.
+- Per-set registratie van gewicht/reps of tijd/afstand; beoordelingen, vorige resultaten, gepland/advies, overgeslagen oefeningen.
+- Strategie A (gewicht), B (reps), C (sets), D (double progression), E (vast gewicht, sets of reps), F (handmatig). Geen automatische verhoging bij onvoldoende uitvoering; cardio/tijd/afstand blijft handmatig. Standaard gewichtsstap 2,5 kg, maxima per oefening instelbaar. Gecombineerd verhoogt eerst reps binnen het bereik en daarna het gewicht; bij verhogen resetten sets/reps naar basis. Historie per geplande oefenings-ID; dupliceren creëert nieuwe IDs.
+- Historie direct corrigeren (ook per set voor nieuwe registraties), datum aanpassen, individueel of volledig verwijderen na bevestiging. Adviezen en aantallen/volume worden opnieuw afgeleid. Oude samenvattingen worden niet als exacte per-set volume geïnterpreteerd.
 
-## Migratie / releaseblokkers
+## Testen
 
-1. Exporteer vóór uitrol op elk gebruikt apparaat een JSON-back-up van het bestaande log, zeker bij niet-gesynchroniseerde wijzigingen. De oorspronkelijke `trainingslog.v1` sleutel blijft onaangeroerd; hij wordt niet automatisch aan een nieuw account gekoppeld.
-2. Maak ook een Firestore-back-up en controleer bestaande regels in het Firebase-project. Vergelijk met `firestore.rules`; voeg eigenaarregels toe zonder bestaande benodigde regels voor andere collecties te overschrijven. Test met Firebase Emulator of testproject vóór productie. Activeer e-mail/wachtwoord en herstelmail in Authentication.
-3. Log in met het bestaande Firebase-account. De app haalt het eigen bestaande cloud-document op. Vergelijk historie met back-up. Als cloudgegevens ontbreken of achterlopen, importeer uitsluitend je eigen gecontroleerde back-up. Synchronisatie vraagt bij een eerste upload expliciete toestemming. Het bestaande conflictprotocol blijft van toepassing.
-4. Maak twee testaccounts. Controleer dat A noch B elkaars document kan lezen of schrijven (ook via directe SDK-aanroepen), dat uitloggen het scherm wist en dat een tweede account geen oude data ziet. Test import tijdens accountwisseling, offline wijzigingen, refresh, conflicten en herstelmail.
-5. Test historische correctie, datumconflict, annuleren, verwijderen laatste oefening en progressie na verwijderen. Controleer mobiel en desktop.
-6. Merge/deploy pas na succesvolle stagingtests. Hostinginstellingen konden niet vanuit de repository worden vastgesteld. Geen productiegegevens gewijzigd door deze branch.
+Node 22 aanbevolen; geen dependencies voor de model- en mock-DOM-tests:
+```sh
+npm test
+```
+Deze tests controleren v1-migratie, snapshotbehoud, strategieën en limieten, correcties, overslaan, profiel en lokale accountisolatie. De mock-DOM is geen echte browser; hij test geen live Firebase-netwerk, CSS of e-mail.
 
-Nog niet geïmplementeerd: schema-editor, oefeningenbibliotheek, per-set registratie, cardio-eenheden, individuele strategieën A–F, uitgebreid profiel/instellingen, en onafhankelijke historische snapshots bij schemawijziging. De app blijft voor nieuwe gebruikers afhankelijk van JSON-import. Firebase-rules en functionele tests moeten nog op een testproject worden uitgevoerd.
+### Afzonderlijke Firebase-emulator (geen productie)
+
+Installeer lokaal een onderling compatibele versie van Firebase CLI, Firebase JS SDK en rules-unit-testing; bijvoorbeeld via `npm install --no-save --package-lock=false firebase firebase-tools @firebase/rules-unit-testing`. Gebruik de vereiste Java-versie voor de emulator. De exacte SDK- en CLI-compatibiliteit moet bij installatie worden gecontroleerd. Voer uitsluitend vanuit deze checkout uit:
+```sh
+npx firebase-tools emulators:exec --config firebase.emulator.json --project demo-traininglog --only firestore "node tests/firestore.rules.test.cjs"
+```
+Voor browseracceptatie, start de lokale emulators en in een tweede terminal een statische server:
+```sh
+npx firebase-tools emulators:start --config firebase.emulator.json --project demo-traininglog --only auth,firestore
+python -m http.server 8000 --bind 127.0.0.1
+```
+Open uitsluitend http://127.0.0.1:8000/?emulator=1 . De app toont een expliciete testmarkering, gebruikt demo-traininglog, en weigert emulatormodus op externe hosts. Zonder deze parameter kan de app de geconfigureerde productie-Firebase benaderen; gebruik die niet voor stagingtests. Gebruik een apart browserprofiel, uitsluitend fictieve gegevens. E-mailacties kunnen lokaal in de Auth-emulator worden geïnspecteerd. De lokale caches zijn per project en UID, niet versleuteld; gebruik aparte browserprofielen op gedeelde apparaten.
+
+### Acceptatie en vrijgave (nog niet uitgevoerd)
+
+- Test de regels met de emulator: A/B mogen alleen eigen documenten ophalen of aanpassen; directe SDK-aanroepen voor een andere UID, anonieme toegang, lijsten en ongeldige enveloppen moeten falen. De regels kunnen de inhoud van de JSON-string niet individueel valideren.
+- Test beide accounts in een echte mobiele en desktopbrowser: registreren, login, reset, logout, schemabeheer, eigen oefeningen, sessies, skip, correcties, annuleren, dubbele datum, cardio, strategieën A–F, offline lokale wijzigingen, conflictsituaties met twee tabbladen, import tijdens accountwisseling, grens van documentgrootte.
+- Controleer de huidige Firebase SDK-laadbaarheid en actieve Authentication-configuratie, herstelmail en Firestore-regels. Hostingconfiguratie is niet beschikbaar vanuit deze repository.
+- Controleer de huidige Firestore-regels van alle andere collecties vóór eventueel samenvoegen met de voorgestelde regels; deze regels zijn **niet geïnstalleerd in productie**.
+- Maak een volledige Firestore-back-up en exporteer op elk apparaat het oorspronkelijke JSON-bestand, zeker bij niet-gesynchroniseerde wijzigingen. De oorspronkelijke lokale sleutel `trainingslog.v1` blijft onaangeroerd en wordt nooit automatisch aan een nieuw account gekoppeld.
+- Migreer eerst op een testkopie met gecontroleerde back-up. Log daarna uitsluitend met het eigen bestaande Firebase-account in. De app haalt het eigen v1-clouddocument op en migreert in geheugen/lokale opslag; pas bij expliciete lokale wijzigingen gaat v2 naar de cloud. Controleer aantallen, datums, gewichten, beoordelingen en schema’s vóór vrijgave. Als alleen lokale gegevens bestaan, importeer uitsluitend de eigen gecontroleerde back-up en bevestig de eerste upload. Overschrijf geen conflicterende versies zonder back-up.
+- Een v2-clouddocument wordt niet door de oude v1-client begrepen: stop gebruik van de oude client voor een eventuele uitrol en behoud een terugrolback-up. Niet alle historisch toegestane, maar onlogische v1-waarden (zoals omgekeerde herhalingsranges of extreem hoge sets) worden door het strengere v2-model geaccepteerd; bij afwijzing blijft het bronbestand onaangeroerd, herstel op een kopie vóór import.
+- Firestore bewaart per gebruiker één document; maximaal circa 950 kB payload. Dat is een beperking van de bestaande architectuur. Voor verdere schaalvergroting migreren naar afzonderlijke sessiedocumenten na afzonderlijk ontwerp/test.
+- Geen productie-deploy, merge of Firebase-regelwijziging totdat alle bovengenoemde controles en een gecontroleerde migratie zijn afgerond.
+
+## Besluiten en beperkingen
+
+Conservatieve progressielogica: gewichtsverhoging alleen bij aantoonbaar voldoende prestatie; vaste-gewichtstrategieën blijven op ingesteld gewicht; dubbele progressie bouwt eerst reps op. Er is maximaal één trainingssessie per geplande dag per kalenderdatum, net als in v1. Een gedeelde browser is geen veiligheidsgrens tegen personen met toegang tot ontwikkelaarstools. Het oorspronkelijke opdrachtbestand eindigt midden in de voorbeeldtabel van hoofdstuk 8; eventuele ontbrekende vervolgvereisten zijn niet geïmplementeerd.
+
+De ontwikkelbranch is een concept. Automatische model- en mock-DOM-tests zijn uitgevoerd met de opgehaalde JavaScript-bronbestanden; emulator-, netwerk-, browser- en productieacceptatietests staan nog open.

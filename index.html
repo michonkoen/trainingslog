@@ -237,11 +237,11 @@ $('export').onclick = () => {
 };
 render();
 window.trainingLog = {
-  switchAccount(uid) {
+  switchAccount(uid,projectId='trainingslog-3ddb6') {
     accountGeneration++;
     accountReady=false;
     editor=null;
-    storageKey = uid ? 'trainingslog.v2.account.' + encodeURIComponent(uid) : null;
+    storageKey = uid ? 'trainingslog.v2.account.' + encodeURIComponent(projectId) + '.' + encodeURIComponent(uid) : null;
     data = null;
     lastStored = null;
     drafts = new Map();
