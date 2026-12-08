@@ -108,15 +108,17 @@ async function startCloud() {
       if (!active()) return;
       const local = log.payload();
       const base = readBase(key);
+      const remoteCanonical = log.canonical(remote?.payload);
+      const baseCanonical = log.canonical(base?.payload);
 
-      if (remote?.payload === local) {
+      if (remote && remoteCanonical === local) {
         remember(key,remote);
         show('Online opgeslagen.');
         return;
       }
 
       if (action === 'download' && remote) {
-        const replacesLocal = (local && local !== base?.payload) || log.hasDraft();
+        const replacesLocal = (local && local !== baseCanonical) || log.hasDraft();
         if (replacesLocal && !window.confirm('De cloudversie vervangt dit lokale log. Exporteer eerst een back-up als je de lokale wijzigingen wilt bewaren. Cloudversie ophalen?')) {
           show('De twee versies zijn nog apart. Maak zo nodig een back-up.', { canDownload:true });
           return;
@@ -127,7 +129,7 @@ async function startCloud() {
         return;
       }
 
-      const localChanged = local && local !== base?.payload;
+      const localChanged = local && local !== baseCanonical;
       if (localChanged && ((remote && base?.revision === remote.revision) || (action === 'upload' && !remote && !base))) {
         const saved = await push(ref,remote,local);
         if (!active()) return;
@@ -146,7 +148,8 @@ async function startCloud() {
         } else if (local) {
           show('Sla je bestaande log één keer online op om te beginnen.', { canUpload:true });
         } else {
-          show('Nog geen online log. Importeer je trainingsbestand als dit je eerste apparaat is.');
+          log.setReady(true);
+          show('Nog geen online log. Maak een persoonlijk log of importeer je eigen back-up.');
         }
         return;
       }
@@ -237,6 +240,7 @@ async function startCloud() {
   download.onclick = () => reconcile('download');
   refresh.onclick = () => reconcile();
   logout.onclick = async () => {
+    if (log.hasDraft() && !window.confirm('Uitloggen en niet-opgeslagen wijzigingen verwerpen?')) return;
     try {
       await authSDK.signOut(auth);
     } catch {

@@ -12,11 +12,11 @@ function buildModel(){
   function range(s){if(!str(s)||!/^\d+(?:[–-]\d+)?$/.test(s))return null;const [a,b=a]=s.split(/[–-]/).map(Number);return int(a)&&int(b)&&b>=a?[a,b]:null;}
   function config(e){
     const r=range(e.reps)||[1,1];
-    return {...e,strategy:e.strategy??(e.unit==='kg'?'A':'F'),fixedVariable:e.fixedVariable??'reps',maxSets:e.maxSets??e.sets,maxReps:e.maxReps??r[1],step:e.step??2.5,rest:e.rest??0,notes:e.notes??'',tags:e.tags??[]};
+    return {...e,strategy:e.strategy??(e.unit==='kg'?'A':'F'),fixedVariable:e.fixedVariable??'reps',maxSets:e.maxSets??e.sets,maxReps:e.maxReps??r[1],step:e.step??2.5,rest:e.rest??0,notes:e.notes??'',tags:e.tags??[],duration:e.duration??60,distance:e.distance??1000};
   }
   function validExercise(e){
     const r=range(e?.reps);
-    return id(e?.id)&&text(e.name)&&e.name.trim()!==''&&int(e.sets,1,100)&&r&&Object.hasOwn(units,e.unit)&&(e.start===null||isNum(e.start))&&Object.hasOwn(strategies,e.strategy)&&['sets','reps'].includes(e.fixedVariable)&&int(e.maxSets,e.sets,100)&&int(e.maxReps,r[1])&&isNum(e.step)&&int(e.rest,0,3600)&&text(e.notes)&&Array.isArray(e.tags)&&e.tags.every(text)&&(!e.alternativeFor||id(e.alternativeFor));
+    return id(e?.id)&&text(e.name)&&e.name.trim()!==''&&int(e.sets,1,100)&&r&&Object.hasOwn(units,e.unit)&&(e.start===null||isNum(e.start))&&Object.hasOwn(strategies,e.strategy)&&['sets','reps'].includes(e.fixedVariable)&&int(e.maxSets,e.sets,100)&&int(e.maxReps,r[1])&&isNum(e.step)&&int(e.rest,0,3600)&&text(e.notes)&&(e.duration==null||isNum(e.duration))&&(e.distance==null||isNum(e.distance))&&Array.isArray(e.tags)&&e.tags.every(text)&&(!e.alternativeFor||id(e.alternativeFor));
   }
   function validActual(s,unit){
     return s&&isNum(s.weight)&&int(s.reps,0)&&isNum(s.seconds)&&isNum(s.meters)&&(unit==='kg'||s.weight===0)&&(unit==='kg'||unit==='body'?s.seconds===0&&s.meters===0: s.reps===0&&(unit==='distance'||s.meters===0));
