@@ -26,7 +26,11 @@ async function run(){
     await assertFails(setDoc(ref(a,'A'),{...log,unexpected:true}));
     await assertFails(setDoc(ref(a,'A'),{...log,payload:123}));
     await assertSucceeds(setDoc(ref(a,'A'),{...log,revision:'r2'}));
-    console.log('15 Firestore owner-rule assertions passed (local emulator).');
+    await assertFails(setDoc(ref(a,'A'),{payload:log.payload}));
+    await assertFails(setDoc(ref(a,'A'),{...log,revision:'x'.repeat(129)}));
+    await assertFails(setDoc(ref(a,'A'),{...log,payload:'x'.repeat(950001)}));
+    await assertFails(setDoc(doc(a,'unrelated','A'),log));
+    console.log('19 Firestore owner-rule assertions passed (local emulator).');
   }finally{await env.cleanup();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
