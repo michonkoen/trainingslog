@@ -27,7 +27,7 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
 </head>
 <body>
 <main>
-<header><h1>Trainingslog</h1></header>
+<header><h1>Trainingslog</h1><small>V2.0.1</small></header>
 <nav aria-label="Onderdelen" id="nav">
   <button data-tab="training" type="button" aria-pressed="true">Training</button>
   <button data-tab="schema" type="button" aria-pressed="false">Schema's</button>
@@ -63,9 +63,9 @@ label{display:grid;gap:4px}input,select{width:100%;min-width:0}input[type=file]{
   </div>
 </details>
 </main>
-<script src="./model.js"></script>
-<script src="./library.js"></script>
-<script src="./ui-v2.js"></script>
+<script src="./model.js?v=2.0.1"></script>
+<script src="./library.js?v=2.0.1"></script>
+<script src="./ui-v2.js?v=2.0.1"></script>
 <script>
 'use strict';
 let storageKey = null;
@@ -286,6 +286,6 @@ window.trainingLog = {
   }
 };
 </script>
-<script type="module" src="./cloud-sync.js"></script>
+<script type="module" src="./cloud-sync.js?v=2.0.1"></script>
 </body>
 </html>

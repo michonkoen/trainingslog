@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - work/traininglog-v2-foundation
+      - work/traininglog-v2-cache-hotfix
   workflow_dispatch:
 permissions:
   contents: read
