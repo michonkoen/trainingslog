@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install test dependencies only
-        run: npm install --no-save --package-lock=false firebase@13.3.0 firebase-tools @firebase/rules-unit-testing playwright
+        run: npm install --no-save --package-lock=false firebase@12.19.0 firebase-tools @firebase/rules-unit-testing@5.0.2 playwright
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Local Firebase rules and real browser

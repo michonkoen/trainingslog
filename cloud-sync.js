@@ -19,7 +19,10 @@ if(emulatorMode) {
   panel.before(marker);
 }
 
-if (requestedEmulator && !localHost) {
+if (localHost && !requestedEmulator) {
+  panel.open=true;
+  get('status').textContent='Open lokaal uitsluitend ?emulator=1. Productieverbinding is op localhost geblokkeerd.';
+} else if (requestedEmulator && !localHost) {
   panel.open=true;
   get('status').textContent='Testmodus is uitsluitend beschikbaar op localhost.';
 } else if (config.apiKey && config.projectId && config.appId) {
@@ -249,13 +252,13 @@ async function startCloud() {
   };
   reset.onclick = async () => {
     if (!form.elements.email.reportValidity() || auth.currentUser) return;
-    reset.disabled = true;
+    signIn.disabled = register.disabled = reset.disabled = true;
     try {
       await authSDK.sendPasswordResetEmail(auth,form.elements.email.value.trim());
       show('Als dit e-mailadres een account heeft, ontvang je instructies voor wachtwoordherstel.');
     } catch {
       show('Wachtwoordherstel kon niet worden gestart. Controleer je verbinding en probeer opnieuw.');
-    } finally { reset.disabled = false; }
+    } finally { signIn.disabled = register.disabled = reset.disabled = false; }
   };
   upload.onclick = () => reconcile('upload');
   download.onclick = () => reconcile('download');
